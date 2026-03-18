@@ -1,5 +1,6 @@
 import { open } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
+import type { Writable } from "node:stream";
 
 type Coordinates = [number, number];
 type Direction = "N" | "S" | "E" | "W" | "NE" | "NW" | "SE" | "SW";
@@ -129,7 +130,7 @@ async function *processInputFile(handle: FileHandle | Promise<FileHandle>): Asyn
     }
 }
 
-const output: FileHandle | undefined = process.argv[3] ? await open(process.argv[3], "w") : undefined;
+const output: Writable = process.argv[3] ? (await open(process.argv[3], "w")).createWriteStream() : process.stdout;
 for await (const { players, start } of processInputFile(open(process.argv[2], "r"))) {
     let throwCounter: number = 0;
     let currentIndex: number | undefined = start.index;
@@ -157,9 +158,5 @@ for await (const { players, start } of processInputFile(open(process.argv[2], "r
         }
     }
 
-    if (output) {
-        await output.write(`${throwCounter} ${currentIndex + 1}\n`);
-    } else {
-        console.log(throwCounter, currentIndex + 1);
-    }
+    output.write(`${throwCounter} ${currentIndex + 1}\n`);
 }
