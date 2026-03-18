@@ -1,94 +1,122 @@
 import { open } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 
-type Board = {
-    players: Map<number, Map<number, number>>;
-    boundaries: [Coordinates, Coordinates];
-}
 type Coordinates = [number, number];
 type Direction = "N" | "S" | "E" | "W" | "NE" | "NW" | "SE" | "SW";
 type Vector = [number, number];
 
+type Directions = Record<Direction, { index: number, distance: number } | undefined>;
+type PlayerList = Coordinates[];
+
 type TestCase = {
-    board: Board;
+    players: PlayerList;
     start: {
-        incomingVector: Vector;
-        position: Coordinates;
+        direction: Direction;
+        index: number
     };
 }
 
-function directionToVector(direction: Direction): Vector {
-    switch(direction) {
-        case "N": return [0, -1];
-        case "S": return [0, 1];
-        case "E": return [-1, 0];
-        case "W": return [1, 0];
-        case "NE": return [-1, -1];
-        case "NW": return [1, -1];
-        case "SE": return [-1, 1];
-        case "SW": return [1, 1];
+const revertDirection = (direction: Direction): Direction => {
+    switch (direction) {
+        case "N": return "S";
+        case "S": return "N";
+        case "E": return "W";
+        case "W": return "E";
+        case "NE": return "SW";
+        case "NW": return "SE";
+        case "SE": return "NW";
+        case "SW": return "NE";
     }
-}
+};
 
-function playBall(board: Board, ballPosition: Coordinates, startDirection: Vector): [Coordinates, Vector] | undefined {
-    let direction: Vector = startDirection;
+const rotateDirectionClockwise = (direction: Direction): Direction => {
+    switch (direction) {
+        case "N": return "NE";
+        case "NE": return "E";
+        case "E": return "SE";
+        case "SE": return "S";
+        case "S": return "SW";
+        case "SW": return "W";
+        case "W": return "NW";
+        case "NW": return "N";
+    }
+};
+
+function playBall(matrix: Directions, startingDirection: Direction): [number, Direction] | undefined {
+    let direction: Direction = startingDirection;
     do {
-        let seekPosition: Coordinates = ballPosition;
-        while(isValidPosition(seekPosition, board)) {
-            seekPosition = move(seekPosition, direction);
-            const player: number | undefined = getPlayer(board, seekPosition);
-            if (undefined !== player) return [seekPosition, direction];
+        if (undefined !== matrix[direction]) {
+            return [matrix[direction].index, direction];
         }
 
-        direction = rotateVectorClockwise(direction);
-    } while(!(startDirection[0] === direction[0] && startDirection[1] === direction[1]));
+        direction = rotateDirectionClockwise(direction);
+    } while (direction !== startingDirection);
 
     return undefined;
 }
 
-const isValidPosition = (position: Coordinates, board: Board): boolean =>
-    position[0] >= board.boundaries[0][0]
-    && position[0] <= board.boundaries[1][0]
-    && position[1] >= board.boundaries[0][1]
-    && position[1] <= board.boundaries[1][1];
-const revertVector = (direction: Vector): Vector => [-direction[0], -direction[1]];
-const rotateVectorClockwise = ([x, y]: Vector): Vector => [Math.round((x + y) / Math.sqrt(2)), Math.round((y - x) / Math.sqrt(2))];
-const getPlayer = (board: Board, position: Coordinates): number | undefined => board.players.get(position[0])?.get(position[1])
-const move = (position: Coordinates, vector: Vector): Coordinates => [position[0] + vector[0], position[1] + vector[1]];
+function getDirectionFromVector(vector: Vector): Direction | undefined {
+    const [x, y]: Vector = vector;
+
+    if (x === 0 && y === 0) {
+        return undefined;
+    } else if (y === 0) {
+        return x > 0 ? "E" : "W";
+    } else if (x == 0) {
+        return y > 0 ? "N" : "S";
+    } else if (x === y) {
+        return x > 0 ? "NE" : "SW";
+    } else if (x === -y) {
+        return x > 0 ? "NW" : "SE";
+    } else {
+        return undefined;
+    }
+}
+
+function calculateDirections(players: PlayerList, referencePoint: Coordinates): Directions {
+    const matrix: Directions = {
+        N: undefined,
+        S: undefined,
+        E: undefined,
+        W: undefined,
+        NE: undefined,
+        NW: undefined,
+        SE: undefined,
+        SW: undefined,
+    };
+
+    for (const index in players) {
+        const player: Coordinates = players[index];
+        const vector: Vector = [player[0] - referencePoint[0], player[1] - referencePoint[1]];
+        const direction: Direction | undefined = getDirectionFromVector(vector);
+        if (undefined === direction) {
+            continue;
+        }
+
+        const distance: number = Math.sqrt(Math.pow(vector[0], 2) + Math.pow(vector[1], 2));
+        if (undefined === matrix[direction] || distance < matrix[direction].distance) {
+            matrix[direction] = { distance, index: +index };
+        }
+    }
+
+    return matrix;
+}
 
 async function extractTestCase(iterator: AsyncIterableIterator<string>): Promise<TestCase> {
     const playerCount: number = (await iterator.next()).value;
-    const board: Board = {
-        players: new Map(),
-        boundaries: [[0, 0], [0, 0]]
-    };
-    const playerIdx: Coordinates[] = [];
+    const players: Coordinates[] = [];
     for (let i = 0; i < playerCount; ++i) {
         const line: string = (await iterator.next()).value;
         const [x, y]: number[] = line.split(" ").map(number => +number);
 
-        const row: Map<number, number> = board.players.get(x) ?? new Map();
-        row.set(y, i + 1);
-        if (x > board.boundaries[1][0]) {
-            board.boundaries[1][0] = x;
-        } else if (x < board.boundaries[0][0]) {
-            board.boundaries[0][0] = x;
-        }
-        if (y > board.boundaries[1][1]) {
-            board.boundaries[1][1] = y;
-        } else if (y < board.boundaries[0][1]) {
-            board.boundaries[0][1] = y;
-        }
-
-        board.players.set(x, row);
-        playerIdx.push([x, y]);
+        players.push([x, y]);
     }
 
     return {
-        board,
+        players,
         start: {
-            incomingVector: directionToVector((await iterator.next()).value as Direction),
-            position: playerIdx[Number.parseInt((await iterator.next()).value) - 1],
+            direction: (await iterator.next()).value as Direction,
+            index: Number.parseInt((await iterator.next()).value) - 1,
         }
     };
 }
@@ -101,25 +129,37 @@ async function *processInputFile(handle: FileHandle | Promise<FileHandle>): Asyn
     }
 }
 
-const output: FileHandle = await open(process.argv[3], "w");
-for await (const { board, start } of processInputFile(open(process.argv[2], "r"))) {
+const output: FileHandle | undefined = process.argv[3] ? await open(process.argv[3], "w") : undefined;
+for await (const { players, start } of processInputFile(open(process.argv[2], "r"))) {
     let throwCounter: number = 0;
-    let ballPosition: Coordinates = start.position;
-    let incomingVector: Vector = start.incomingVector;
+    let currentIndex: number | undefined = start.index;
+    let incomingDirection: Direction = start.direction;
 
     while (true) {
-        const outcomingVector: Vector = rotateVectorClockwise(revertVector(incomingVector));
-        const next: [Coordinates, Vector] | undefined = playBall(board, ballPosition, outcomingVector);
-
-        if (undefined === next) {
-            break;
+        const player: Coordinates | undefined = players[currentIndex];
+        if (undefined === player) {
+            throw new Error("Something went wrong");
         }
 
-        ++throwCounter;
-        board.players.get(ballPosition[0])?.delete(ballPosition[1]);
-        [ballPosition, incomingVector] = next;
+        delete players[currentIndex];
+        const matrix: Directions = calculateDirections(players, player);
+
+        const play: [number, Direction] | undefined = playBall(
+            matrix,
+            rotateDirectionClockwise(revertDirection(incomingDirection)),
+        );
+
+        if (undefined !== play) {
+            [currentIndex, incomingDirection] = play;
+            ++throwCounter;
+        } else {
+            break;
+        }
     }
 
-    console.log(throwCounter, getPlayer(board, ballPosition));
-    await output.write(`${throwCounter} ${getPlayer(board, ballPosition)}\n`);
+    if (output) {
+        await output.write(`${throwCounter} ${currentIndex + 1}\n`);
+    } else {
+        console.log(throwCounter, currentIndex + 1);
+    }
 }
