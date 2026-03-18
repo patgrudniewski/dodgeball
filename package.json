@@ -1,0 +1,9 @@
+{
+  "name": "dodgeball",
+  "version": "1.0.0",
+  "license": "ISC",
+  "devDependencies": {
+    "@types/node": "^25.5.0"
+  },
+  "type": "module"
+}
